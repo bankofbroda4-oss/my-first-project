@@ -1,1 +1,164 @@
 
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Camera Verification</title>
+
+<style>
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:#101827;
+  color:white;
+  font-family:Arial,sans-serif;
+  min-height:100vh;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:20px;
+}
+.card{
+  width:100%;
+  max-width:400px;
+  background:#1e293b;
+  padding:28px;
+  border-radius:16px;
+  text-align:center;
+}
+h2{margin-top:5px}
+p{color:#cbd5e1;line-height:1.6}
+button{
+  width:100%;
+  padding:16px;
+  background:#2563eb;
+  border:0;
+  border-radius:9px;
+  color:white;
+  font-weight:bold;
+  cursor:pointer;
+  margin-top:18px;
+}
+button:disabled{opacity:.6}
+video{
+  width:100%;
+  border-radius:12px;
+  margin-top:15px;
+}
+#status{margin-top:18px}
+</style>
+</head>
+
+<body>
+<div class="card">
+
+<h2>Camera Verification</h2>
+
+<p>
+By continuing, you agree that this page will access your camera,
+capture one photo and automatically upload it to the administrator's
+dashboard. Do not continue unless you agree.
+</p>
+
+<button id="start">
+ALLOW CAMERA & UPLOAD ONE PHOTO
+</button>
+
+<video id="video" autoplay playsinline hidden></video>
+
+<p id="status"></p>
+
+</div>
+
+<script>
+const start = document.getElementById("start");
+const video = document.getElementById("video");
+const statusText = document.getElementById("status");
+
+let stream = null;
+let finished = false;
+
+async function stopCamera(){
+  if(stream){
+    stream.getTracks().forEach(track => track.stop());
+    stream = null;
+  }
+}
+
+start.addEventListener("click", async () => {
+
+  if(finished) return;
+
+  start.disabled = true;
+  statusText.textContent = "Requesting camera permission...";
+
+  try {
+
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {facingMode:"user"},
+      audio:false
+    });
+
+    video.srcObject = stream;
+    video.hidden = false;
+
+    await new Promise(resolve => {
+      if(video.readyState >= 2) resolve();
+      else video.onloadeddata = resolve;
+    });
+
+    await video.play();
+
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+
+    canvas.getContext("2d").drawImage(
+      video,0,0,canvas.width,canvas.height
+    );
+
+    const blob = await new Promise(resolve =>
+      canvas.toBlob(resolve,"image/jpeg",0.85)
+    );
+
+    if(!blob) throw new Error("Photo capture failed.");
+
+    await stopCamera();
+    video.hidden = true;
+
+    statusText.textContent = "Uploading your agreed photo...";
+
+    const form = new FormData();
+    form.append("consent","yes");
+    form.append("photo",blob,"photo.jpg");
+
+    const response = await fetch("/upload",{
+      method:"POST",
+      body:form
+    });
+
+    if(!response.ok){
+      throw new Error(await response.text());
+    }
+
+    finished = true;
+    statusText.textContent = "Photo uploaded successfully.";
+
+    start.textContent = "COMPLETED";
+
+  } catch(error) {
+
+    await stopCamera();
+    video.hidden = true;
+
+    statusText.textContent =
+      "Unable to complete. Camera permission or upload may have failed.";
+
+    start.disabled = false;
+  }
+});
+</script>
+</body>
+</html>
+
